@@ -101,6 +101,8 @@ All of this was run on the one machine, which has a Ryzen 7 5800H processor with
 
 The versions used were Muru 0.1.0a50, gunicorn 27.0.1, uvicorn 0.56.0 and Granian 2.8.10, on Python 3.15.3, with nginx 1.28.3. The WSGI servers had 4 threads in each worker, and all the ASGI servers used uvloop. More detail is in the [performance](https://docs.muruhq.dev/en/latest/performance.html) section of the Muru documentation, including [how the measurements were done](https://docs.muruhq.dev/en/latest/performance/benchmarking.html). I am the author of one of these servers, so if you think I have been unfair to any of the others, let me know.
 
+Version 3.0 of Granian was released on 29 December, by which time I had already done most of the testing for this series. I have stayed with version 2.8, and only used 3.0 where I think that what changed in it matters, and will say so when I do. I did run the tests with a single worker in this post on both of them, and there was nothing between the two.
+
 ## What's next
 
 In the next post I will look at that question of why four Muru workers could hardly do any better than one. The answer has more to do with the machine than with Muru, and once you know what to look for, you will find the same thing in plenty of other benchmarks.

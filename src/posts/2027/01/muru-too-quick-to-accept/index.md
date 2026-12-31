@@ -55,7 +55,7 @@ So uvicorn doesn't do well here because it is clever. It does well because it ca
 
 ## Asking for less
 
-As with gunicorn, the way to fix it is to stop a worker from accepting connections it can't do anything with yet. Granian does have a setting for that, called `--backpressure`. It limits how many connections a worker will accept at a time, and once it reaches the limit it leaves the rest in the queue for someone else. If you don't set it, then with four workers it is 256 for each of them, which is much too high to help.
+As with gunicorn, the way to fix it is to stop a worker from accepting connections it can't do anything with yet. Granian does have a setting for that, called `--backpressure`. In version 2.8, which is what I have been using, it limits how many connections a worker will accept at a time, and once it reaches the limit it leaves the rest in the queue for someone else. If you don't set it, then with four workers it is 256 for each of them, which is much too high to help.
 
 | 9 out of 10 quick requests within (p90) | Using the CPU, half load | Using the CPU, three quarters load | Waiting, three quarters load |
 | --- | --- | --- | --- |
@@ -69,11 +69,26 @@ For one setting, that is quite a difference. With a limit of 1 it does about the
 
 For WSGI it is easy enough to choose a number. Each worker had four threads, so I set it to 4. For ASGI it is harder. The whole point of using async is that a worker can have hundreds of requests in progress which are all waiting on something. If you set the limit to 1 you have thrown that away, and if you set it to 200 you are back to where you started for requests which use the CPU. I don't know of a number that is right for both.
 
-There is also a warning about this setting [in the Granian documentation](https://github.com/emmett-framework/granian#backpressure). The limit is on connections and not requests. If you have nginx keep a pool of connections open to the server, all of the idle ones count as well, and you could end up with a worker which won't accept anything new. All of these tests had a new connection for each request, so that wasn't a problem.
+There is also a warning about this setting [in the documentation for that version](https://github.com/emmett-framework/granian/blob/v2.8.10/README.md#backpressure). The limit is on connections and not requests. If you have nginx keep a pool of connections open to the server, all of the idle ones count as well, and you could end up with a worker which won't accept anything new. All of these tests had a new connection for each request, so that wasn't a problem.
+
+## Granian 3.0 changes this
+
+[Version 3.0 of Granian](https://github.com/emmett-framework/granian/releases/tag/v3.0.0) was released on 29 December, after I had done those tests, and `--backpressure` doesn't mean the same thing any more. It now limits how many requests can be waiting for Python, and not how many connections a worker will accept. That is a better thing to be counting, and it gets rid of the problem with idle connections. It also means that a worker which is already behind will keep on accepting more, so I ran the tests again.
+
+| Granian 3.0, 9 out of 10 quick requests within (p90) | Using the CPU, half load | Using the CPU, three quarters load | Waiting, three quarters load |
+| --- | --- | --- | --- |
+| ASGI, default | 570 ms | 4,663 ms | 56 ms |
+| ASGI, limit of 4 | 384 ms | 4,216 ms | 57 ms |
+| WSGI, default | 208 ms | 744 ms | 3,034 ms |
+| WSGI, limit of 4 | 68 ms | 368 ms | 637 ms |
+
+The problem is still there with the default settings, and the limit doesn't fix it now. For ASGI it makes next to no difference, as an event loop will take every request it is given, and so there are never any waiting for the limit to count. For WSGI it helps, but nowhere near as much as it did.
+
+There is something else to watch for with WSGI. Once a worker has reached the limit, a request which is held back for more than a second is answered with a 503. At three quarters load, that was about 6% of all the requests with the default settings, and between 9% and 15% with the limit set to 4. In each case there were other workers with nothing to do. If you upgrade to 3.0 and have this set to a low number, I would take it out.
 
 ## Letting nginx choose
 
-The other way to fix it is to not have the workers share a socket. You can run four copies of Granian with one worker each, give each one its own Unix socket, and then tell nginx about all of them.
+The other way to fix it, and this one works for either version, is to not have the workers share a socket. You can run four copies of Granian with one worker each, give each one its own Unix socket, and then tell nginx about all of them.
 
 ```nginx
 upstream app {
@@ -90,9 +105,11 @@ The important part is [`least_conn`](https://nginx.org/en/docs/http/ngx_http_ups
 
 | 9 out of 10 quick requests within (p90) | Using the CPU, half load | Using the CPU, three quarters load | Waiting, three quarters load |
 | --- | --- | --- | --- |
-| Granian, ASGI, a socket each | 2.3 ms | 13 ms | 34 ms |
+| Granian 2.8, ASGI, a socket each | 2.3 ms | 13 ms | 34 ms |
+| Granian 3.0, ASGI, a socket each | 2.3 ms | 12 ms | 34 ms |
 | Muru, ASGI | 2.3 ms | 11 ms | 33 ms |
-| Granian, WSGI, a socket each | 1.6 ms | 6.3 ms | 36 ms |
+| Granian 2.8, WSGI, a socket each | 1.6 ms | 6.3 ms | 36 ms |
+| Granian 3.0, WSGI, a socket each | 1.5 ms | 6.3 ms | 37 ms |
 | Muru, WSGI | 1.6 ms | 6.4 ms | 38 ms |
 
 That is as good as Muru, and any differences between them are smaller than what I see from one run to the next. It makes sense that it would be, because it is now doing the same thing. Something which knows how many requests each worker has is deciding who gets the next one, rather than leaving it to a race.
@@ -111,7 +128,7 @@ If you restart your application servers separately from nginx, the same thing co
 
 Granian doesn't need to have nginx in front of it. It can handle HTTPS and clients connecting directly, and if that is how you are running it, none of this applies. You still have the problem from the last post, where connections are given to workers without knowing if they are busy, but that isn't nearly as bad as this.
 
-If you do want nginx, don't use a Unix socket with the default settings and more than one worker. Using a TCP port instead means the workers go back to having a socket each, and took the 502 milliseconds down to 45. Setting `--backpressure` does better than that for not much effort, so long as you aren't also using a pool of connections. Giving nginx a socket for each worker was the best of them.
+If you do want nginx, don't use a Unix socket with the default settings and more than one worker. Using a TCP port instead means the workers go back to having a socket each, and took the 502 milliseconds down to 45. With 3.0 it was much the same, going from 570 to 47. If you are still on 2.8, setting `--backpressure` does better than that for not much effort, so long as you aren't also using a pool of connections. Giving nginx a socket for each worker was the best of them, and is the only one which gets rid of the problem in both versions.
 
 ## Muru could have had the same problem
 
@@ -123,7 +140,7 @@ What I take from it is that making one part of a server faster can make the whol
 
 ## How this was measured
 
-It was the same machine as for the previous posts, with nginx and the server sharing six cores. The results are the middle one of three runs of 12 seconds each. The ones for my script are from two runs of 4 seconds, and I have given both because they were so far apart. The figures for Granian without nginx are from the earlier post on [slow requests](/posts/2027/01/muru-two-slow-requests-in-a-hundred/). The versions were Granian 2.8.10, uvicorn 0.56.0, nginx 1.28.3 and Muru 0.1.0a50, on version 7.0 of the Linux kernel.
+It was the same machine as for the previous posts, with nginx and the server sharing six cores. The results are the middle one of three runs of 12 seconds each. The ones for my script are from two runs of 4 seconds, and I have given both because they were so far apart. The figures for Granian without nginx are from the earlier post on [slow requests](/posts/2027/01/muru-two-slow-requests-in-a-hundred/). The versions were Granian 2.8.10, and 3.0.0 where I have said so, uvicorn 0.56.0, nginx 1.28.3 and Muru 0.1.0a50, on version 7.0 of the Linux kernel.
 
 ## What's next
 
