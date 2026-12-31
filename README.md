@@ -14,6 +14,8 @@ This blog is powered by [Eleventy (11ty)](https://www.11ty.dev/), a simpler stat
 
 ### Quick Start
 
+The site is built with Node.js 26, which is also what the GitHub Actions deployment uses. If you use [nvm](https://github.com/nvm-sh/nvm), run `nvm install` in the repository to install and select the version given in `.nvmrc`.
+
 Install dependencies:
 ```bash
 npm install
