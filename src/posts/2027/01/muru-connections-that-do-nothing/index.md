@@ -12,7 +12,7 @@ So a busy site has a lot of connections open where nothing is happening. You wou
 
 ## How many are there?
 
-All of the servers get tired of waiting eventually. I made a connection to each of them, sent it one request, and then waited to see how long it was before the server hung up. I also tried connecting and never sending anything at all, which will matter later on.
+Most servers get tired of waiting eventually. I made a connection to each of them, sent it one request, and then waited to see how long it was before the server hung up. I also tried connecting and never sending anything at all, which will matter later on.
 
 | Closes the connection after | Idle since the last request | Never sent anything |
 | --- | --- | --- |
@@ -23,6 +23,8 @@ All of the servers get tired of waiting eventually. I made a connection to each 
 | Granian 3.0 | 30 seconds | 30 seconds |
 
 These are all defaults, and there is nothing wrong with any of them. Being quick about it means fewer connections to look after, and being slow means that more people get to use the one they already have.
+
+That is for HTTP/1.1. Browsers will use HTTP/2 over HTTPS if the server can do it, and there Muru and Granian don't hang up at all. Both still had an idle connection open after 90 seconds, when I stopped waiting. How long it lasts is then up to the browser, and when I tried it with Chrome, it closed the connection itself after about a minute. All of the tests in this post use HTTP/1.1.
 
 To know how many will be open, it is the same sum as for threads in [the last post](/posts/2027/01/muru-threads-that-wait-loops-that-compute/). Multiply how many people arrive each second by how many seconds each connection stays open. With 60 people arriving each second, gunicorn has 120 idle connections and Granian has 1,800.
 
@@ -93,9 +95,9 @@ To be fair, gunicorn has always told people to run it behind a proxy like nginx,
 
 The reason Muru did well in all of this isn't anything special. The connections are all held by the edge process, and none of the workers know that they exist. A worker only finds out about someone when there is a request to be handled.
 
-The edge does have a limit on connections though, and it counts the idle ones, the same as Granian used to. The difference is that the limit is 65,536. With each kept open for 20 seconds, you would need over 3,000 new people arriving every second to reach it.
+The edge does have a limit on connections though, and it counts the idle ones, the same as Granian used to. The difference is that the limit is 65,536. With each kept open for 20 seconds, you would need over 3,000 new people arriving every second to reach it. With HTTP/2, and browsers which hold on for a minute, it is more like 1,000.
 
-I wanted to know what would happen if you did, so I turned it down to 1,024, and ran a test which leaves around 2,200 connections idle. Muru refused 44% of the requests with a 503. It was at least quick about it, and the requests which did get in were as fast as ever, but it was turning people away to protect connections that no one was using. What it should do is close the one which has been idle the longest and give the place to someone new. That was in the design from the beginning, and is [still on my list](https://github.com/muruhq/muru/issues/154). Until then, don't set `max_connections` low thinking that it limits how much work gets done.
+I wanted to know what would happen if you did, so I turned it down to 1,024, and ran a test which leaves around 2,200 connections idle. Muru refused 44% of the requests with a 503. It was at least quick about it, and the requests which did get in were as fast as ever, but it was turning people away to protect connections that no one was using. What it should do is close the one which has been idle the longest and give the place to someone new. That was in the design from the beginning, and is [still on my list](https://github.com/muruhq/muru/issues/154), along with [closing idle HTTP/2 connections](https://github.com/muruhq/muru/issues/156). Until then, don't set `max_connections` low thinking that it limits how much work gets done.
 
 ## Requests which never end
 
