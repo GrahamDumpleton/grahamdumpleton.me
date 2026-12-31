@@ -49,7 +49,7 @@ This is without HTTPS, and with nginx on the same machine using a Unix socket to
 
 So the edge costs a bit more than nginx does when nginx is set up well, and less than when it isn't. That is about what I would have expected, since it is doing much the same job. It holds on to the connections for slow clients so they don't tie up a worker, and it looks after HTTPS, compression, static files, redirects and virtual hosts, all without going near Python.
 
-There are a couple of things it does which nginx can't. When nginx passes a request to gunicorn or uvicorn, all it can see is the one server. It has no idea that there are four processes behind it, or that three of them are busy. The edge knows what every worker is up to, so it can give the request to the one with the least to do, and if they are all busy, hold on to it until one is free. It is also how Muru can start up a new release of your application alongside the old one, and move requests over to it when it is ready.
+There are a couple of things it does which nginx doesn't, at least in the way it is usually set up. When nginx passes a request to gunicorn or uvicorn, all it can see is the one server. It has no idea that there are four processes behind it, or that three of them are busy. The edge knows what every worker is up to, so it can give the request to the one with the least to do, and if they are all busy, hold on to it until one is free. It is also how Muru can start up a new release of your application alongside the old one, and move requests over to it when it is ready.
 
 You may not need any of that. If you only want HTTPS and not much else, Granian can do that by itself in a single process, and it will use a lot less CPU for it.
 
